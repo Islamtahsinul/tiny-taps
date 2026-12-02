@@ -1,0 +1,3 @@
+#hx-bar { position: fixed; top: 4px; left: 50%; transform: translateX(-50%); z-index: 99; font: 12px monospace; background: #fffc; padding: 2px 8px; border-radius: 8px; pointer-events: none; }
+#hx-go { position: fixed; inset: 40% 30%; z-index: 100; font-size: 28px; border-radius: 24px; border: 0; background: #ffc93c; }
+#stage { position: fixed; inset: 0; }

@@ -1,0 +1,7 @@
+.tune { border: 1px solid #dde; border-radius: 14px; padding: 12px 14px; margin: 14px 0; }
+.tune h2 { margin: 0 0 4px; }
+.tune .where { color: #667; font-size: 15px; margin-bottom: 8px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.row button { width: auto; }
+.row button.on { background: #e6f1ff; border-color: #2a7de1; }
+.vol { margin-left: 14px; font-size: 15px; color: #445; }

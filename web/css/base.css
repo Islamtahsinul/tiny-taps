@@ -1,0 +1,1675 @@
+/* Tiny Taps: base styles (PLATFORM).
+ *
+ * Globals, the app's own screens (Start, Home, Sleep, fallback), the top bar, captions,
+ * the celebration and the grown-ups' area, plus the SHARED classes games may use:
+ *   .tile .emoji .art .pop-in .wiggle .nudge .glow .dim .spin   (and .confetto for util.confetti)
+ *
+ * Notes for game authors (LEARN / PLAY):
+ * - The shared animations move things with the individual transform properties
+ *   (scale / rotate / translate), never `transform`, so a game's own el.style.transform keeps
+ *   working alongside them. .pop-in, .wiggle, .nudge and .glow can sit on one element
+ *   together (they compose, and removing a hint does not replay .pop-in). One-shot classes
+ *   (.pop-in, .wiggle) replay if you remove the class, force a reflow (void el.offsetWidth)
+ *   and add it again.
+ * - .tile is a size container (container-type: size) so .emoji inside can scale to it.
+ *   Size tiles from outside: a grid cell, explicit width/height, or aspect-ratio.
+ * - Inside an <svg>, the shared animations use transform-box: fill-box so they turn and bounce
+ *   around the element's own centre. Avoid them on a <g> that already has a transform=""
+ *   attribute (wrap it in another <g> instead).
+ * - .game-root is its own stacking context: z-index inside a game never reaches the top bar.
+ *   Layers: game < 20, captions 15, top bar 20, flying star 30, celebration 40, confetti 45,
+ *   grown-ups' area 50.
+ * - CSP: style-src 'self'. No style="" attributes anywhere; set el.style.* from JS instead.
+ */
+
+:root {
+  --ink: #263238;
+  --sky: #5bc0eb;
+  --sun: #ffc93c;
+  --tomato: #ff6b5b;
+  --grass: #7bd389;
+  --grape: #9b7ede;
+  --cream: #fff8e7;
+
+  --ink-soft: #546e7a;
+  --sky-deep: #2b8fbf;
+  --sun-deep: #e0a210;
+  --night: #1b2552;
+  --toy-grey: #c5d3db;
+
+  /* the top bar covers this much of the screen (ctx.topInset() reports the real value) */
+  --top-h: calc(72px + env(safe-area-inset-top, 0px));
+  /* captions sit in this band at the bottom */
+  --cap-h: calc(64px + env(safe-area-inset-bottom, 0px));
+
+  color-scheme: light;
+  color: var(--ink);
+  /* Local fonts only (no downloads): rounded where the phone has one, else the system UI font. */
+  font-family: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  touch-action: none;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  background: var(--sky);
+}
+
+body {
+  position: fixed;
+  inset: 0;
+}
+
+img,
+svg {
+  -webkit-user-drag: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  -webkit-tap-highlight-color: transparent;
+}
+
+noscript {
+  display: block;
+  padding: 24px;
+  font-size: 20px;
+  color: #fff;
+}
+
+#app {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+
+/* ---------------------------------------------------------------- screens */
+
+.screen {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  animation: tt-fade-in 0.22s ease both;
+}
+
+.game-root {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  isolation: isolate;
+  touch-action: none;
+}
+
+/* ---------------------------------------------------------------- shared classes (games) */
+
+/* A white rounded card with a chunky "toy" bottom shadow; presses down when touched. */
+.tile {
+  --toy: var(--toy-grey);
+  --glow-base: 0 6px 0 var(--toy);
+  position: relative;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 24px;
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 6px 0 var(--toy), 0 12px 22px rgba(38, 50, 56, 0.14);
+  container-type: size;
+  cursor: pointer;
+  touch-action: none;
+  outline: none;
+  transition:
+    translate 0.1s ease,
+    scale 0.3s ease,
+    box-shadow 0.1s ease,
+    opacity 0.3s ease,
+    filter 0.3s ease;
+}
+
+.tile:active,
+.tile.pressed {
+  translate: 0 5px;
+  box-shadow: 0 1px 0 var(--toy), 0 4px 10px rgba(38, 50, 56, 0.12);
+}
+
+.tile:focus-visible {
+  outline: 4px solid var(--sky-deep);
+  outline-offset: 4px;
+}
+
+/* An emoji that fills its box (container query units of the nearest size container). */
+.emoji {
+  display: block;
+  font-size: 70cqmin;
+  line-height: 1;
+  text-align: center;
+  font-style: normal;
+  font-family: "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", sans-serif;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* SVG art from art.js fills its box, keeping its proportions. */
+.art {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* The shared animations live in custom properties so that classes used together compose
+   (.nudge + .glow both run; dropping a hint class doesn't replay .pop-in) and reduced motion
+   swaps them all in one place. */
+:root {
+  --a-pop: tt-pop-in 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
+  --a-wiggle: tt-wiggle 0.6s ease-in-out;
+  --a-nudge: tt-nudge 1.5s ease-in-out infinite;
+  --a-glow: tt-glow 1.3s ease-in-out infinite;
+  --a-spin: tt-spin 1.6s linear infinite;
+}
+
+/* Entrance: grows in with a little overshoot. */
+.pop-in {
+  animation: var(--a-pop);
+}
+
+/* "Not that one": a quick friendly wobble. */
+.wiggle {
+  animation: var(--a-wiggle);
+}
+
+/* Gentle "look here" hint: two little hops, then a rest. Repeats while the class is on. */
+.nudge {
+  animation: var(--a-nudge);
+}
+
+/* Sun-coloured pulsing ring ("here it is!"). Repeats while the class is on. */
+.glow {
+  animation: var(--a-glow);
+}
+
+/* Keeps turning (wheels, brushes...). */
+.spin {
+  animation: var(--a-spin);
+}
+
+.pop-in.wiggle {
+  animation: var(--a-pop), var(--a-wiggle);
+}
+
+.pop-in.nudge {
+  animation: var(--a-pop), var(--a-nudge);
+}
+
+.pop-in.glow {
+  animation: var(--a-pop), var(--a-glow);
+}
+
+.nudge.glow {
+  animation: var(--a-nudge), var(--a-glow);
+}
+
+.wiggle.nudge {
+  animation: var(--a-nudge), var(--a-wiggle);
+}
+
+.wiggle.glow {
+  animation: var(--a-glow), var(--a-wiggle);
+}
+
+.pop-in.nudge.glow {
+  animation: var(--a-pop), var(--a-nudge), var(--a-glow);
+}
+
+/* Step back so the answer stands out. */
+.dim {
+  opacity: 0.3;
+  filter: saturate(0.35);
+  scale: 0.94;
+}
+
+/* Shared animations inside SVG turn around the element's own centre. */
+svg .pop-in,
+svg .wiggle,
+svg .nudge,
+svg .spin,
+svg .dim {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+}
+
+/* box-shadow means nothing to SVG shapes (or reads as a rectangle on an <svg>), so they glow
+   with a drop shadow instead. */
+svg.glow,
+svg .glow {
+  --a-glow: tt-glow-svg 1.3s ease-in-out infinite;
+}
+
+/* One piece of confetti from util.confetti() (positioned and animated from JS). */
+.confetto {
+  position: fixed;
+  z-index: 45;
+  width: 11px;
+  height: 16px;
+  border-radius: 3px;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+@keyframes tt-pop-in {
+  from {
+    scale: 0.2;
+    opacity: 0;
+  }
+  to {
+    scale: 1;
+    opacity: 1;
+  }
+}
+
+@keyframes tt-wiggle {
+  0%,
+  100% {
+    rotate: 0deg;
+  }
+  15% {
+    rotate: -10deg;
+  }
+  35% {
+    rotate: 9deg;
+  }
+  55% {
+    rotate: -6deg;
+  }
+  75% {
+    rotate: 3deg;
+  }
+}
+
+@keyframes tt-nudge {
+  0%,
+  42%,
+  100% {
+    translate: 0 0;
+    scale: 1;
+  }
+  10% {
+    translate: 0 -10%;
+    scale: 1.04;
+  }
+  20% {
+    translate: 0 0;
+    scale: 1;
+  }
+  28% {
+    translate: 0 -5%;
+    scale: 1.02;
+  }
+}
+
+@keyframes tt-glow {
+  0%,
+  100% {
+    box-shadow: var(--glow-base, 0 0 0 transparent), 0 0 0 4px var(--sun), 0 0 0 4px rgba(255, 201, 60, 0.6);
+  }
+  50% {
+    box-shadow: var(--glow-base, 0 0 0 transparent), 0 0 0 7px var(--sun), 0 0 0 24px rgba(255, 201, 60, 0);
+  }
+}
+
+@keyframes tt-glow-svg {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 2px var(--sun)) drop-shadow(0 0 5px var(--sun));
+  }
+  50% {
+    filter: drop-shadow(0 0 6px var(--sun)) drop-shadow(0 0 16px var(--sun));
+  }
+}
+
+@keyframes tt-spin {
+  from {
+    rotate: 0deg;
+  }
+  to {
+    rotate: 360deg;
+  }
+}
+
+@keyframes tt-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes tt-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes tt-breathe {
+  0%,
+  100% {
+    scale: 1;
+  }
+  50% {
+    scale: 1.05;
+  }
+}
+
+@keyframes tt-bob {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  50% {
+    translate: 0 -2.5%;
+  }
+}
+
+/* ---------------------------------------------------------------- Start */
+
+.tt-start {
+  display: grid;
+  grid-template-columns: 1fr;
+  grid-template-rows: auto minmax(0, 1fr) minmax(0, 36%);
+  grid-template-areas: "title" "play" "scene";
+  justify-items: center;
+  background: linear-gradient(180deg, #8edcfb 0%, var(--sky) 70%);
+  cursor: pointer;
+}
+
+.tt-sun {
+  /* tucked into the corner so its disc stays clear of the title */
+  position: absolute;
+  top: -13vmin;
+  right: -13vmin;
+  width: 42vmin;
+  max-width: 280px;
+  aspect-ratio: 1;
+  pointer-events: none;
+}
+
+.tt-sun::before {
+  /* rays */
+  content: "";
+  position: absolute;
+  inset: -12%;
+  border-radius: 50%;
+  background: repeating-conic-gradient(rgba(255, 236, 160, 0.75) 0deg 9deg, rgba(255, 236, 160, 0) 9deg 22.5deg);
+  -webkit-mask: radial-gradient(circle, #000 38%, transparent 70%);
+  mask: radial-gradient(circle, #000 38%, transparent 70%);
+  animation: tt-spin 40s linear infinite;
+}
+
+.tt-sun::after {
+  /* the sun itself */
+  content: "";
+  position: absolute;
+  inset: 22%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 35%, #fff1b8 0%, var(--sun) 55%, #f6b21b 100%);
+  box-shadow: 0 0 0 8px rgba(255, 233, 150, 0.45), 0 0 40px rgba(255, 210, 80, 0.7);
+}
+
+.tt-cloud {
+  position: absolute;
+  width: 26vmin;
+  max-width: 170px;
+  aspect-ratio: 2.6;
+  border-radius: 999px;
+  background: #fff;
+  opacity: 0.92;
+  pointer-events: none;
+  animation: tt-drift 46s linear infinite alternate;
+}
+
+.tt-cloud::before,
+.tt-cloud::after {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.tt-cloud::before {
+  width: 46%;
+  aspect-ratio: 1;
+  left: 16%;
+  bottom: 30%;
+}
+
+.tt-cloud::after {
+  width: 34%;
+  aspect-ratio: 1;
+  left: 52%;
+  bottom: 38%;
+}
+
+.tt-cloud.c1 {
+  top: 16%;
+  left: 6%;
+}
+
+.tt-cloud.c2 {
+  top: 31%;
+  right: 4%;
+  scale: 0.7;
+  animation-duration: 60s;
+  animation-direction: alternate-reverse;
+}
+
+@keyframes tt-drift {
+  from {
+    translate: -6vw 0;
+  }
+  to {
+    translate: 10vw 0;
+  }
+}
+
+.tt-hill {
+  position: absolute;
+  left: -25%;
+  right: -25%;
+  bottom: -14%;
+  height: 34%;
+  border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+  background: linear-gradient(180deg, #8fdc9a 0%, var(--grass) 30%, #5fbf6f 100%);
+  box-shadow: inset 0 10px 0 rgba(255, 255, 255, 0.25);
+  pointer-events: none;
+}
+
+.tt-title {
+  grid-area: title;
+  position: relative;
+  margin: calc(7svh + env(safe-area-inset-top, 0px)) 0 0;
+  font-size: clamp(36px, 12vmin, 68px);
+  font-weight: 900;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  color: #fff;
+  text-shadow: 0 4px 0 var(--sky-deep), 0 10px 22px rgba(20, 80, 120, 0.25);
+  pointer-events: none;
+  animation: tt-bob 3.2s ease-in-out infinite;
+}
+
+.tt-playwrap {
+  grid-area: play;
+  position: relative;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 14px;
+  min-height: 0;
+}
+
+.tt-play {
+  width: min(50vmin, 230px);
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 8px solid #fff;
+  border-radius: 50%;
+  background: radial-gradient(circle at 36% 30%, #ffe597 0%, var(--sun) 55%, #f7b21a 100%);
+  box-shadow: 0 10px 0 var(--sun-deep), 0 20px 34px rgba(20, 60, 90, 0.22);
+  cursor: pointer;
+  animation: tt-breathe 2.2s ease-in-out infinite;
+  transition: translate 0.1s ease, box-shadow 0.1s ease;
+}
+
+.tt-play svg {
+  width: 52%;
+  height: 52%;
+  translate: 6% 0;
+  overflow: visible;
+}
+
+.tt-play:active,
+.tt-play.pressed {
+  translate: 0 8px;
+  box-shadow: 0 2px 0 var(--sun-deep), 0 8px 16px rgba(20, 60, 90, 0.2);
+}
+
+.tt-play:focus-visible {
+  outline: 5px solid #fff;
+  outline-offset: 6px;
+}
+
+.tt-taptext {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 800;
+  color: #fff;
+  text-shadow: 0 2px 0 var(--sky-deep);
+  pointer-events: none;
+}
+
+.tt-start-digger {
+  grid-area: scene;
+  position: relative; /* paints above the (positioned) hill */
+  align-self: end;
+  width: min(84%, 420px);
+  max-height: 100%;
+  aspect-ratio: 250 / 180;
+  margin-bottom: 7svh;
+  pointer-events: none;
+  animation: tt-bob 2.6s ease-in-out infinite;
+}
+
+.tt-start-digger .art {
+  overflow: visible;
+}
+
+@media (orientation: landscape) {
+  .tt-start {
+    grid-template-columns: 1.15fr 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: "title title" "scene play";
+  }
+
+  .tt-title {
+    margin-top: calc(5svh + env(safe-area-inset-top, 0px));
+    font-size: clamp(32px, 11vmin, 60px);
+  }
+
+  .tt-start-digger {
+    width: min(92%, 70svh * 250 / 180, 460px);
+    margin-bottom: 9svh;
+  }
+
+  .tt-play {
+    width: min(42vmin, 200px);
+  }
+
+  .tt-hill {
+    height: 42%;
+    bottom: -18%;
+  }
+}
+
+/* ---------------------------------------------------------------- Home */
+
+.tt-home {
+  background: linear-gradient(180deg, #a4e2fb 0%, var(--sky) 100%);
+}
+
+.tt-home::before {
+  /* a soft hill along the bottom so the screen feels like outdoors */
+  content: "";
+  position: absolute;
+  left: -20%;
+  right: -20%;
+  bottom: -12%;
+  height: 26%;
+  border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+  background: linear-gradient(180deg, #96e0a1, var(--grass));
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+.tt-home-area {
+  /* starts just below the gear (which sits centred in the 72 px bar, so ends at 58 px) */
+  position: absolute;
+  /* ...and ends above the caption band, so "Hello! Let's play!" never covers a tile */
+  inset: calc(66px + env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) var(--cap-h) max(12px, env(safe-area-inset-left, 0px));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tt-home-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-content: center;
+  gap: var(--gap, 12px);
+  width: var(--grid-w, 100%);
+}
+
+.tile.tt-pack {
+  width: var(--tile-w, 120px);
+  height: var(--tile-h, 120px);
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: calc(var(--tile-pad, 10px) * 0.4);
+  /* px from layoutHome(), not %, which would follow the whole grid's width */
+  padding: var(--tile-pad, 10px) var(--tile-pad, 10px) calc(var(--tile-pad, 10px) * 0.6);
+  border: 4px solid #fff;
+  border-radius: 26px;
+  background: var(--bg, #fff);
+}
+
+.tt-pack-art {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  container-type: size;
+  pointer-events: none;
+}
+
+.tt-pack-art .emoji {
+  font-size: 84cqmin;
+}
+
+.tt-pack-photo {
+  width: 92cqmin;
+  height: 92cqmin;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 4px solid #fff;
+  box-shadow: 0 3px 0 rgba(38, 50, 56, 0.18);
+}
+
+.tt-pack-name {
+  font-size: clamp(12px, 10.5cqmin, 17px);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  color: rgba(38, 50, 56, 0.78);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  /* may borrow most of the side padding, so "Things that go" fits on narrow tiles too */
+  max-width: calc(100% + var(--tile-pad, 10px) * 1.4);
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------- top bar */
+
+.tt-topbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  height: var(--top-h);
+  padding: env(safe-area-inset-top, 0px) max(10px, env(safe-area-inset-right, 0px)) 0 max(10px, env(safe-area-inset-left, 0px));
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  pointer-events: none;
+}
+
+.tt-topbar > * {
+  pointer-events: auto;
+}
+
+.tt-topbar[data-mode="home"] .tt-homebtn,
+.tt-topbar[data-mode="home"] .tt-stars,
+.tt-topbar[data-mode="sleep"] .tt-homebtn,
+.tt-topbar[data-mode="sleep"] .tt-stars {
+  visibility: hidden;
+}
+
+.tt-homebtn {
+  justify-self: start;
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  /* .glow (while armed) pulses its ring on top of this toy shadow */
+  --glow-base: 0 4px 0 var(--toy-grey), 0 8px 14px rgba(38, 50, 56, 0.16);
+  box-shadow: var(--glow-base);
+  cursor: pointer;
+  transition: translate 0.1s ease, box-shadow 0.1s ease, scale 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.tt-homebtn .art {
+  width: 34px;
+  height: 34px;
+}
+
+.tt-homebtn:active,
+.tt-homebtn.pressed {
+  translate: 0 4px;
+  box-shadow: 0 0 0 var(--toy-grey), 0 3px 8px rgba(38, 50, 56, 0.14);
+}
+
+/* After a first tap in a game the house grows, wiggles and glows (main.js adds .glow and
+   .wiggle too): "tap me again to go home". It shrinks back after 3 s. */
+.tt-homebtn.armed {
+  scale: 1.22;
+}
+
+.tt-stars {
+  justify-self: center;
+  display: flex;
+  gap: 2px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.74);
+  box-shadow: 0 3px 0 rgba(38, 50, 56, 0.1);
+  pointer-events: none;
+}
+
+.tt-star {
+  display: block;
+  width: 34px;
+  height: 34px;
+}
+
+.tt-star.lit {
+  animation: tt-star-pop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* A small moon joins the stars while play winds down to Sleep (session limit). */
+.tt-windmoon {
+  display: none;
+  width: 28px;
+  height: 34px;
+  margin-left: 4px;
+}
+
+.tt-topbar[data-winding] .tt-windmoon {
+  display: grid;
+  place-items: center;
+  animation: tt-fade-in 1.2s ease both;
+}
+
+.tt-windmoon .art {
+  width: 26px;
+  height: 26px;
+}
+
+@keyframes tt-star-pop {
+  0% {
+    scale: 0.4;
+    rotate: -40deg;
+  }
+  100% {
+    scale: 1;
+    rotate: 0deg;
+  }
+}
+
+@media (max-width: 360px) {
+  .tt-star {
+    width: 28px;
+    height: 28px;
+  }
+}
+
+/* The grown-ups' gate: small and faint; a ring fills during a 3-second hold. */
+.tt-gear {
+  justify-self: end;
+  position: relative;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  opacity: 0.42;
+  cursor: pointer;
+  touch-action: none;
+  transition: opacity 0.2s ease;
+}
+
+.tt-gear > .art {
+  width: 32px;
+  height: 32px;
+  grid-area: 1 / 1;
+}
+
+.tt-gear-ring {
+  grid-area: 1 / 1;
+  width: 44px;
+  height: 44px;
+  rotate: -90deg;
+  pointer-events: none;
+}
+
+.tt-gear-ring circle {
+  fill: none;
+  stroke-width: 8;
+}
+
+.tt-ring-track {
+  stroke: rgba(255, 255, 255, 0);
+  transition: stroke 0.2s ease;
+}
+
+.tt-ring-fill {
+  stroke: var(--sun);
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+}
+
+.tt-gear.holding {
+  opacity: 1;
+}
+
+.tt-gear.holding .tt-ring-track {
+  stroke: rgba(255, 255, 255, 0.75);
+}
+
+/* the star that flies up to the top bar when one is earned */
+.tt-flystar {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 30;
+  width: 64px;
+  height: 64px;
+  pointer-events: none;
+  filter: drop-shadow(0 4px 6px rgba(245, 127, 23, 0.35));
+}
+
+/* ---------------------------------------------------------------- captions */
+
+.tt-caption {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 15;
+  height: var(--cap-h);
+  padding: 0 16px env(safe-area-inset-bottom, 0px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  opacity: 0;
+  translate: 0 10px;
+  transition: opacity 0.25s ease, translate 0.25s ease;
+}
+
+.tt-caption.on {
+  opacity: 1;
+  translate: 0 0;
+}
+
+.tt-caption span {
+  max-width: min(92vw, 640px);
+  padding: 7px 16px;
+  border-radius: 18px;
+  background: rgba(38, 50, 56, 0.72);
+  color: #fff;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* ---------------------------------------------------------------- celebration (every 5th star) */
+
+.tt-celebrate {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  touch-action: none;
+  background: radial-gradient(circle at 50% 46%, rgba(255, 244, 200, 0.97) 0%, rgba(255, 214, 102, 0.86) 40%, rgba(255, 190, 70, 0.72) 100%);
+  animation: tt-fade-in 0.25s ease both;
+}
+
+/* .out goes on the moment the party ends: addStar() has resolved and the game is live again.
+ * The overlay only lingers for its fade, so it must let taps through to the top bar and the
+ * game underneath; otherwise a Home tap in those 0.4 s would only make confetti. */
+.tt-celebrate.out {
+  animation: tt-fade-out 0.4s ease both;
+  pointer-events: none;
+}
+
+.tt-cel-rays {
+  position: absolute;
+  width: 160vmax;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: repeating-conic-gradient(rgba(255, 255, 255, 0.5) 0deg 8deg, rgba(255, 255, 255, 0) 8deg 20deg);
+  -webkit-mask: radial-gradient(circle, #000 8%, transparent 52%);
+  mask: radial-gradient(circle, #000 8%, transparent 52%);
+  animation: tt-spin 16s linear infinite;
+  pointer-events: none;
+}
+
+.tt-cel-star {
+  position: relative;
+  width: min(60vmin, 320px);
+  aspect-ratio: 1;
+  filter: drop-shadow(0 10px 0 rgba(245, 127, 23, 0.3));
+  animation:
+    tt-cel-star 0.9s cubic-bezier(0.34, 1.56, 0.64, 1) both,
+    tt-breathe 1.1s ease-in-out 0.9s infinite;
+  pointer-events: none;
+}
+
+.tt-cel-mini {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(13vmin, 70px);
+  aspect-ratio: 1;
+  margin: calc(min(13vmin, 70px) / -2) 0 0 calc(min(13vmin, 70px) / -2);
+  pointer-events: none;
+  animation: tt-cel-mini 1.1s cubic-bezier(0.2, 0.8, 0.3, 1.2) both;
+}
+
+@keyframes tt-cel-star {
+  from {
+    scale: 0;
+    rotate: -220deg;
+  }
+  to {
+    scale: 1;
+    rotate: 0deg;
+  }
+}
+
+@keyframes tt-cel-mini {
+  from {
+    transform: rotate(var(--a)) translateY(0) rotate(calc(-1 * var(--a))) scale(0);
+    opacity: 0;
+  }
+  to {
+    transform: rotate(var(--a)) translateY(min(-40vmin, -150px)) rotate(calc(-1 * var(--a))) scale(1);
+    opacity: 1;
+  }
+}
+
+/* ---------------------------------------------------------------- Sleep (session limit) */
+
+.tt-sleep {
+  background: radial-gradient(ellipse at 72% 8%, #3c4f94 0%, #243273 42%, #141b46 100%);
+  cursor: default;
+  /* night falls gently rather than snapping on */
+  animation-duration: 0.9s;
+}
+
+.tt-moon {
+  position: absolute;
+  top: calc(var(--top-h) + 1vmin);
+  left: 7vmin;
+  width: min(30vmin, 170px);
+  aspect-ratio: 1;
+  filter: drop-shadow(0 0 22px rgba(255, 245, 157, 0.55));
+  animation: tt-bob 7s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.tt-skystar {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff 0 28%, rgba(255, 255, 255, 0.35) 42%, rgba(255, 255, 255, 0) 70%);
+  pointer-events: none;
+  animation: tt-twinkle 3.4s ease-in-out infinite;
+}
+
+.tt-skystar.big {
+  width: 26px;
+  height: 26px;
+  margin: -13px 0 0 -13px;
+  background: none;
+}
+
+@keyframes tt-twinkle {
+  0%,
+  100% {
+    opacity: 0.35;
+    scale: 0.7;
+  }
+  50% {
+    opacity: 1;
+    scale: 1.1;
+  }
+}
+
+.tt-night-hill {
+  position: absolute;
+  left: -25%;
+  right: -25%;
+  bottom: -14%;
+  height: 36%;
+  border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+  background: linear-gradient(180deg, #2e4a63 0%, #1d3046 100%);
+  pointer-events: none;
+}
+
+.tt-sleep-digger {
+  position: absolute;
+  left: 50%;
+  bottom: 13%;
+  width: min(74vw, 46svh * 250 / 180, 400px);
+  aspect-ratio: 250 / 180;
+  translate: -50% 0;
+  filter: brightness(0.78) saturate(0.75);
+  pointer-events: none;
+  animation: tt-sleep-breathe 4.2s ease-in-out infinite;
+}
+
+.tt-sleep-digger .art {
+  overflow: visible;
+}
+
+@keyframes tt-sleep-breathe {
+  0%,
+  100% {
+    scale: 1 1;
+  }
+  50% {
+    scale: 1.015 0.985;
+  }
+}
+
+.tt-zzz {
+  position: absolute;
+  left: 50%;
+  bottom: calc(13% + min(74vw, 46svh * 250 / 180, 400px) * 0.5);
+  margin-left: calc(min(74vw, 46svh * 250 / 180, 400px) * -0.3);
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+.tt-zzz i {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  font-style: normal;
+  font-weight: 900;
+  color: #dfe6ff;
+  opacity: 0;
+  animation: tt-zzz 4.5s ease-in infinite;
+}
+
+.tt-zzz i:nth-child(1) {
+  font-size: 22px;
+}
+
+.tt-zzz i:nth-child(2) {
+  font-size: 30px;
+  animation-delay: 1.5s;
+}
+
+.tt-zzz i:nth-child(3) {
+  font-size: 40px;
+  animation-delay: 3s;
+}
+
+@keyframes tt-zzz {
+  0% {
+    opacity: 0;
+    translate: 0 0;
+    rotate: -10deg;
+  }
+  20% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    translate: 46px -120px;
+    rotate: 12deg;
+  }
+}
+
+/* a little star where a sleepy finger taps */
+.tt-tap-twinkle {
+  position: absolute;
+  width: 54px;
+  height: 54px;
+  margin: -27px 0 0 -27px;
+  pointer-events: none;
+  animation: tt-tap-twinkle 1.1s ease-out both;
+}
+
+@keyframes tt-tap-twinkle {
+  0% {
+    opacity: 0;
+    scale: 0.3;
+    rotate: -30deg;
+  }
+  25% {
+    opacity: 1;
+    scale: 1;
+  }
+  100% {
+    opacity: 0;
+    scale: 0.6;
+    rotate: 40deg;
+  }
+}
+
+/* For the grown-up: just under the gear it talks about, so the goodbye caption at the bottom
+   never covers it, and clear of the moon and the digger in both orientations. */
+.tt-sleep-note {
+  position: absolute;
+  top: calc(var(--top-h) - 8px);
+  right: max(12px, env(safe-area-inset-right, 0px));
+  max-width: min(58vw, 240px);
+  margin: 0;
+  text-align: right;
+  font-size: 13px;
+  line-height: 1.35;
+  color: rgba(255, 255, 255, 0.55);
+  pointer-events: none;
+}
+
+.tt-topbar[data-mode="sleep"] .tt-gear {
+  opacity: 0.3;
+}
+
+/* ---------------------------------------------------------------- friendly fallback */
+
+.tt-fallback {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 5svh;
+  padding: var(--top-h) 16px var(--cap-h);
+  background: linear-gradient(180deg, #bfeafc 0%, #8fd8f8 100%);
+}
+
+.tt-fallback-digger {
+  width: min(76vw, 40svh * 250 / 180, 360px);
+  aspect-ratio: 250 / 180;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.tt-fallback-home {
+  width: 136px;
+  height: 136px;
+}
+
+.tt-fallback-home .art {
+  width: 64%;
+  height: 64%;
+}
+
+@media (orientation: landscape) {
+  .tt-fallback {
+    grid-auto-flow: column;
+    gap: 8vw;
+  }
+}
+
+/* ---------------------------------------------------------------- grown-ups' area */
+
+.tt-parent {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  overflow-x: hidden;
+  overflow-y: auto;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  user-select: text;
+  -webkit-user-select: text;
+  background: var(--cream);
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.45;
+  animation: tt-slide-up 0.22s ease both;
+}
+
+/* ignore the finger that finished the 3-second hold */
+.tt-parent.arming {
+  pointer-events: none;
+}
+
+@keyframes tt-slide-up {
+  from {
+    opacity: 0;
+    translate: 0 24px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+.tt-p-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: calc(10px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 10px max(16px, env(safe-area-inset-left, 0px));
+  background: rgba(255, 248, 231, 0.96);
+  border-bottom: 1px solid rgba(38, 50, 56, 0.1);
+}
+
+.tt-p-head h1 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.2;
+}
+
+.tt-p-body {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 14px max(14px, env(safe-area-inset-right, 0px)) calc(48px + env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 0px));
+  display: grid;
+  gap: 14px;
+}
+
+.tt-card {
+  background: #fff;
+  border-radius: 16px;
+  padding: 14px 16px;
+  box-shadow: 0 1px 0 rgba(38, 50, 56, 0.06), 0 4px 14px rgba(38, 50, 56, 0.06);
+}
+
+.tt-card h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+  line-height: 1.25;
+}
+
+.tt-card h3 {
+  margin: 12px 0 4px;
+  font-size: 16px;
+}
+
+.tt-card p {
+  margin: 6px 0;
+}
+
+.tt-card ol,
+.tt-card ul {
+  margin: 6px 0;
+  padding-left: 22px;
+}
+
+.tt-card li + li {
+  margin-top: 4px;
+}
+
+.tt-card.tt-locked {
+  background: #22306a;
+  color: #fff;
+}
+
+.tt-card.tt-locked .tt-muted {
+  color: #c9d3ff;
+}
+
+.tt-muted {
+  color: var(--ink-soft);
+  font-size: 14px;
+}
+
+.tt-status {
+  min-height: 1.45em;
+  color: var(--ink-soft);
+  font-size: 14px;
+}
+
+.tt-btn {
+  min-height: 46px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 12px;
+  background: #e3f3fb;
+  color: var(--ink);
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.tt-btn:active {
+  filter: brightness(0.94);
+}
+
+.tt-btn:focus-visible,
+.tt-seg button:focus-visible {
+  outline: 3px solid var(--sky-deep);
+  outline-offset: 2px;
+}
+
+.tt-btn.primary {
+  background: var(--sun);
+}
+
+.tt-btn.go {
+  background: var(--grass);
+}
+
+.tt-btn.warn {
+  background: #ffe1dc;
+  color: #a5281b;
+}
+
+.tt-btn.warn.confirm {
+  background: #d93025;
+  color: #fff;
+}
+
+.tt-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.tt-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.tt-seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0;
+}
+
+.tt-seg button {
+  /* six time-limit choices fit one row on a 384 px phone */
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 12px;
+  background: #eef3f6;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.tt-seg button[aria-pressed="true"] {
+  background: var(--sky);
+  box-shadow: inset 0 0 0 2px var(--sky-deep);
+}
+
+.tt-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 50px;
+  padding: 4px 0;
+}
+
+.tt-row + .tt-row {
+  border-top: 1px solid #edf1f3;
+}
+
+.tt-row > label,
+.tt-row > span {
+  flex: 1;
+}
+
+.tt-field {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0;
+}
+
+.tt-field > span {
+  font-weight: 700;
+}
+
+.tt-parent input[type="checkbox"] {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  accent-color: var(--sky-deep);
+}
+
+.tt-parent input[type="range"] {
+  width: 100%;
+  height: 34px;
+  margin: 0;
+  accent-color: var(--sky-deep);
+  touch-action: pan-y;
+}
+
+.tt-parent select,
+.tt-parent input[type="text"] {
+  width: 100%;
+  min-height: 46px;
+  padding: 8px 10px;
+  border: 1px solid #cfd8dc;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.tt-parent input[type="text"] {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.tt-parent input[type="file"] {
+  display: none;
+}
+
+.tt-packrow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 4px 0;
+  cursor: pointer;
+}
+
+.tt-packrow + .tt-packrow {
+  border-top: 1px solid #edf1f3;
+}
+
+.tt-packrow .tt-packicon {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  container-type: size;
+}
+
+.tt-packrow .tt-packicon .art {
+  width: 80%;
+  height: 80%;
+}
+
+.tt-packrow .tt-packicon .emoji {
+  font-size: 70cqmin;
+}
+
+.tt-packrow > span:last-of-type {
+  flex: 1;
+}
+
+.tt-photos {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.tt-photo {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.tt-photo img,
+.tt-newphoto img {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #eef3f6;
+}
+
+.tt-newphoto {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: 12px;
+  background: #f3f8fb;
+}
+
+.tt-newphoto .tt-btns {
+  grid-column: 1 / -1;
+  margin-top: 0;
+}
+
+.tt-prog + .tt-prog {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #edf1f3;
+}
+
+.tt-prog-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 700;
+}
+
+.tt-words {
+  margin: 2px 0;
+  font-size: 14px;
+  color: #455a64;
+}
+
+.tt-words b {
+  color: var(--ink);
+}
+
+/* ---------------------------------------------------------------- reduced motion */
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --a-pop: tt-fade-in 0.2s ease backwards;
+    --a-wiggle: tt-wiggle-soft 0.3s ease-in-out;
+    --a-nudge: tt-nudge-soft 1.5s ease-in-out infinite;
+    --a-glow: tt-glow-still 1s linear infinite;
+    --a-spin: tt-spin 8s linear infinite;
+  }
+
+  svg.glow,
+  svg .glow {
+    --a-glow: tt-glow-svg-still 1s linear infinite;
+  }
+
+  .screen,
+  .tt-parent,
+  .tt-celebrate {
+    animation-duration: 0.01s;
+  }
+
+  .tt-title,
+  .tt-play,
+  .tt-start-digger,
+  .tt-cloud,
+  .tt-sun::before,
+  .tt-moon,
+  .tt-sleep-digger,
+  .tt-cel-rays,
+  .tt-cel-star,
+  .tt-cel-mini {
+    animation: none;
+  }
+
+  .tt-skystar {
+    animation-duration: 8s;
+  }
+
+  .tt-zzz i {
+    animation-duration: 9s;
+  }
+}
+
+@keyframes tt-wiggle-soft {
+  0%,
+  100% {
+    rotate: 0deg;
+  }
+  50% {
+    rotate: -4deg;
+  }
+}
+
+@keyframes tt-nudge-soft {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.6;
+  }
+}
+
+/* reduced motion: the "here it is" ring stays put instead of pulsing */
+@keyframes tt-glow-still {
+  0%,
+  100% {
+    box-shadow: var(--glow-base, 0 0 0 transparent), 0 0 0 6px var(--sun);
+  }
+}
+
+@keyframes tt-glow-svg-still {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 6px var(--sun));
+  }
+}

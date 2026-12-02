@@ -1,0 +1,6 @@
+body { margin: 0; background: #fff8e7; font: 11px system-ui, sans-serif; }
+#sheet { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; padding: 4px; }
+#sheet.big { grid-template-columns: repeat(3, 1fr); }
+figure { margin: 0; background: #fff; border-radius: 8px; padding: 4px; text-align: center; }
+figure svg { width: 100%; height: 110px; }
+#sheet.big figure svg { height: 220px; }
